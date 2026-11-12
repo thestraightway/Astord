@@ -6,8 +6,8 @@ import { effects, cleanRec } from './session.js'
 import { Accounts } from './accounts.js'
 
 const FULL = ['settings', 'users', 'invites'] // маленькие — загружаем целиком (ловим удаления)
-const WINDOW = { sales: 40, moves: 120, shifts: 120, audit: 45 }
-const ORDER = ['settings', 'users', 'products', 'ingredients', 'stock', 'costs', 'tasks', 'days', 'sales', 'moves', 'shifts', 'expenses', 'invites', 'audit']
+const WINDOW = { sales: 40, moves: 120, shifts: 120, audit: 45, orders: 40 }
+const ORDER = ['settings', 'users', 'products', 'ingredients', 'stock', 'costs', 'tasks', 'orders', 'customers', 'days', 'sales', 'moves', 'shifts', 'expenses', 'invites', 'audit']
 
 export function normServer(s) {
   s = String(s || '').trim().replace(/\/+$/, '')
@@ -205,6 +205,9 @@ export class CloudBackend {
     if (c('stock')) list.push('moves')
     if (c('reports')) list.push('days')
     if (S.isOwner) list.push('invites', 'audit')
+    const guests = S.mod('orders') || S.mod('loyalty')
+    if (S.mod('orders') && (c('orders') || c('clients'))) list.push('orders')
+    if (guests && (c('orders') || c('clients'))) list.push('customers')
     return ORDER.filter((x) => list.includes(x))
   }
 
@@ -332,7 +335,7 @@ export class CloudBackend {
 
   async purgeUnreadable(readable) {
     const ok = new Set(readable)
-    for (const c of ['costs', 'expenses', 'moves', 'days', 'invites', 'audit']) {
+    for (const c of ['costs', 'expenses', 'moves', 'days', 'invites', 'audit', 'orders', 'customers']) {
       if (!ok.has(c) && this.store.mem[c].size) { await this.store.clear(c); await this.store.setMeta('sync:' + c, '') }
     }
     // продажи и смены чужих сотрудников, если отчёты больше не доступны
@@ -380,6 +383,7 @@ export class CloudBackend {
   /* ---------- реальное время ---------- */
   async subscribe() {
     const want = new Set(this.readable())
+    this.subsKey = [...want].join()
     for (const [c, unsub] of this.subs) {
       if (!want.has(c)) { try { await unsub() } catch (_) {} this.subs.delete(c) }
     }
@@ -399,6 +403,8 @@ export class CloudBackend {
         await this.store.del(c, [e.record.id])
       } else {
         await this.apply(c, [e.record])
+        // функции включили/выключили — подтянуть или убрать нужные данные
+        if (c === 'settings') this.checkReadable()
         if (c === 'users' && e.record.id === this.acc.uid) {
           if (e.record.active === false) return this.revoked('Владелец отключил ваш доступ.')
           // права изменились — обновить подписки и данные
@@ -430,10 +436,13 @@ export class CloudBackend {
     this.overlayChanged()
     this.state()
     this.schedulePush()
+    if (coll === 'settings') setTimeout(() => this.checkReadable(), 50)
   }
+  // набор доступных коллекций изменился (включили онлайн-заказы и т. п.) — догрузить данные и подписаться
+  checkReadable() { if (this.subsKey !== undefined && this.readable().join() !== this.subsKey) this.sync('settings') }
   overlayChanged() {
     this.S.rebuildOverlay(this.store.outbox)
-    this.S.emit(new Set(['stock', 'days']))
+    this.S.emit(new Set(['stock', 'days', 'orders']))
   }
   schedulePush() {
     clearTimeout(this.pushTimer)
@@ -571,6 +580,11 @@ export class CloudBackend {
   async call(path, body) {
     return this.pb.send(path, { method: 'POST', body: body || {}, requestKey: null })
   }
+  // push-уведомления этого устройства
+  async pushKey() { return (await this.pb.send('/api/astord/push/key', { method: 'GET', requestKey: null })).key }
+  async pushSave(sub, pref) { return this.call('/api/astord/push/sub', Object.assign({ pref }, sub)) }
+  async pushDrop(endpoint) { return this.call('/api/astord/push/unsub', { endpoint }) }
+  async pushTest(endpoint) { return this.call('/api/astord/push/test', { endpoint }) }
   async changeMyPassword(oldPassword, password) {
     const res = await this.call('/api/astord/me/password', { oldPassword, password })
     this.pb.authStore.save(res.token, res.record)

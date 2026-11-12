@@ -144,7 +144,8 @@
       if (k === SYR) { if (syrupId) out[syrupId] = rq(num(out[syrupId]) + v * q); }
       else out[k] = rq(num(out[k]) + v * q);
     }
-    if (product.syr && syrupId && r[SYR] == null) out[syrupId] = rq(num(out[syrupId]) + num(syrupMl || 10) * q);
+    // сироп «по желанию гостя»: объём задан у размера (по тех. карте), иначе — общий из настроек
+    if (product.syr && syrupId && r[SYR] == null) out[syrupId] = rq(num(out[syrupId]) + (num(size.syr) || num(syrupMl) || 10) * q);
     if (togo) { var pk = obj(size.pk); for (k in pk) if (num(pk[k])) out[k] = rq(num(out[k]) + num(pk[k]) * q); }
     return out;
   }

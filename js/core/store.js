@@ -2,26 +2,29 @@
 // Работает одинаково в режиме «один» и «облако».
 
 export const COLLS = ['settings', 'users', 'products', 'costs', 'ingredients', 'stock', 'sales', 'days', 'moves',
-  'expenses', 'shifts', 'tasks', 'invites', 'audit']
+  'expenses', 'shifts', 'tasks', 'invites', 'audit', 'orders', 'customers']
 // Большие коллекции держим в памяти только за последние N дней (остальное — в IndexedDB)
-const WINDOW_DAYS = { sales: 40, moves: 120, shifts: 120, audit: 45 }
-const TS_INDEXED = ['sales', 'moves', 'expenses', 'shifts', 'audit']
+const WINDOW_DAYS = { sales: 40, moves: 120, shifts: 120, audit: 45, orders: 40 }
+const TS_INDEXED = ['sales', 'moves', 'expenses', 'shifts', 'audit', 'orders']
+const DB_VERSION = 2 // 2 — онлайн-заказы и гости
 
 function req(r) { return new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error) }) }
 function done(tx) { return new Promise((res, rej) => { tx.oncomplete = () => res(); tx.onerror = () => rej(tx.error); tx.onabort = () => rej(tx.error || new Error('abort')) }) }
 
 export function openDB(name) {
   return new Promise((res, rej) => {
-    const r = indexedDB.open(name, 1)
+    const r = indexedDB.open(name, DB_VERSION)
     r.onupgradeneeded = () => {
+      // создаём только то, чего ещё нет — старые данные при обновлении сохраняются
       const db = r.result
       for (const c of COLLS) {
+        if (db.objectStoreNames.contains(c)) continue
         const s = db.createObjectStore(c, { keyPath: 'id' })
         if (TS_INDEXED.includes(c)) s.createIndex('ts', 'ts')
         if (c === 'moves') s.createIndex('ing', 'ing')
       }
-      db.createObjectStore('meta', { keyPath: 'k' })
-      db.createObjectStore('outbox', { keyPath: 'oid' })
+      if (!db.objectStoreNames.contains('meta')) db.createObjectStore('meta', { keyPath: 'k' })
+      if (!db.objectStoreNames.contains('outbox')) db.createObjectStore('outbox', { keyPath: 'oid' })
     }
     r.onsuccess = () => res(r.result)
     r.onerror = () => rej(r.error)

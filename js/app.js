@@ -18,8 +18,12 @@ import tasks from './views/tasks.js'
 import expenses from './views/expenses.js'
 import team from './views/team.js'
 import settings from './views/settings.js'
+import orders from './views/orders.js'
+import guests from './views/guests.js'
+import { chime, unlockAudio } from './core/sound.js'
+import { setBadge, refreshPush } from './core/push.js'
 
-const VIEWS = { kassa, shift, reports, stock, menu, tasks, expenses, team, settings }
+const VIEWS = { kassa, orders, shift, reports, stock, menu, tasks, guests, expenses, team, settings }
 
 export const App = {
   S: null,
@@ -42,8 +46,13 @@ export const App = {
       goto: (el) => this.go(el.dataset.id),
     })
     try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist() } catch (_) {}
+    unlockAudio()
+    // нажали на уведомление, а приложение уже открыто — переходим к заказам
+    if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', (e) => { const d = e.data || {}; if (d.type === 'open' && this.S) this.go(d.view || 'orders') })
+    setInterval(() => this.tick(), 10000)
 
     const hash = location.hash || ''
+    if (hash === '#orders' || hash === '#settings') { this.startView = hash.slice(1); history.replaceState(null, '', location.pathname + location.search) }
     if (hash.startsWith('#join=')) {
       const v = decodeURIComponent(hash.slice(6))
       history.replaceState(null, '', location.pathname + location.search)
@@ -79,9 +88,16 @@ export const App = {
     S.on((colls) => this.onChange(colls))
     if (opts.afterOpen) await opts.afterOpen(S)
     this.shell()
-    const start = opts.go || S.prefs.start || S.tabs()[0] || 'menu'
+    this.seenOrders = new Set(S.store.raw('orders').map((o) => o.id))
+    const start = opts.go || this.startView || S.prefs.start || S.tabs()[0] || 'menu'
+    this.startView = null
     this.go(start)
     this.lastActive = Date.now()
+    this.updateBadge()
+    // push-подписка этого устройства: напомнить серверу (адрес подписки мог смениться)
+    if (!S.solo && S.can('orders')) {
+      import('./views/settings.js').then((m) => { const p = m.devicePrefs(S); if (p.push) refreshPush(m.pushApi(S, ['orders', 'cancel'].filter((k) => p[k]))) }).catch(() => {})
+    }
     return S
   },
   close() {
@@ -131,7 +147,40 @@ export const App = {
       const n = tasksLeft(S)
       return n ? h`<i class="tb-badge">${n}</i>` : ''
     }
+    if (id === 'orders' || (id === 'more' && !S.tabs().includes('orders'))) {
+      const n = this.newOrderCount()
+      return n && SECTIONS.find((x) => x.id === 'orders').ok(S) ? h`<i class="tb-badge">${n}</i>` : ''
+    }
     return ''
+  },
+  newOrderCount() { const S = this.S; return S && !S.solo && S.mod('orders') && S.can('orders') ? S.orders().filter((o) => o.status === 'new').length : 0 },
+  updateBadge() { setBadge(this.newOrderCount()) },
+  // Новые онлайн-заказы: звук, вибрация, всплывающее сообщение
+  checkNewOrders() {
+    const S = this.S
+    if (!S || S.solo || !S.mod('orders') || !S.can('orders')) return
+    const fresh = []
+    for (const o of S.store.raw('orders')) {
+      if (this.seenOrders.has(o.id)) continue
+      this.seenOrders.add(o.id)
+      if (o.status === 'new' && Date.now() - o.ts < 30 * 60000) fresh.push(o)
+    }
+    if (!fresh.length) return
+    const p = this.devicePrefs()
+    if (p.sound && document.visibilityState === 'visible') chime('order', 0.6)
+    try { if (navigator.vibrate) navigator.vibrate([180, 90, 180, 90, 180]) } catch (_) {}
+    const o = fresh[fresh.length - 1]
+    if (this.cur !== 'orders') toast('Новый заказ № ' + o.num + (o.name ? ' · ' + o.name : '') + (fresh.length > 1 ? ' (+' + (fresh.length - 1) + ')' : ''), { ms: 7000, action: { label: 'Открыть', fn: () => this.go('orders') } })
+  },
+  devicePrefs() { try { return Object.assign({ sound: true, repeat: true }, JSON.parse(localStorage.getItem('astord.push.' + this.S.acc.key) || '{}')) } catch (_) { return { sound: true, repeat: true } } },
+  // раз в 10 с: обновить таймеры на экране заказов, повторить сигнал, если новый заказ так и не приняли
+  tick() {
+    const S = this.S
+    if (!S || document.visibilityState !== 'visible') return
+    this.ticks = (this.ticks || 0) + 1
+    const v = VIEWS[this.cur]
+    if (v && v.tick && this.ticks % Math.round(v.tick / 10000) === 0 && !document.querySelector('.sheet-wrap')) this.render(this.cur)
+    if (this.ticks % 2 === 0 && this.newOrderCount()) { const p = this.devicePrefs(); if (p.sound && p.repeat) chime('soft', 0.35) }
   },
   renderHeader() {
     const S = this.S
@@ -236,7 +285,8 @@ export const App = {
       cancelAnimationFrame(this.raf)
       this.raf = requestAnimationFrame(() => { this.render(this.cur); this.renderHeader(); this.updateBars() })
     } else this.renderHeader()
-    if (colls.has('tasks')) this.renderNav()
+    if (colls.has('tasks') || colls.has('orders')) this.renderNav()
+    if (colls.has('orders')) { this.checkNewOrders(); this.updateBadge() }
     for (const fn of this.watchers || []) fn(colls)
   },
   // шторки, которым нужно обновляться при изменении данных

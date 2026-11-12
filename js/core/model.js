@@ -1,5 +1,5 @@
 // Действия предметной области: продажа, смены, склад, себестоимость, отчёты.
-import { E, uid, dayKey, dayEnd, shiftDay, num, r2 } from './util.js'
+import { E, uid, dayKey, dayEnd, shiftDay, num, r2, plural } from './util.js'
 import { isStockExpense } from './perms.js'
 
 export const sizeOf = (p, k) => (p && p.sizes ? p.sizes.find((z) => z.k === k) : null) || null
@@ -11,6 +11,23 @@ export const needsSyrup = (p) => !!p && (p.syr || (p.sizes || []).some((z) => z.
 export const products = (S) => S.store.all('products').slice().sort((a, b) => (a.sort || 0) - (b.sort || 0) || a.name.localeCompare(b.name))
 export const categories = (S) => { const out = []; for (const p of products(S)) if (!out.includes(p.cat)) out.push(p.cat); return out }
 export const itemTitle = (S, i) => (i.n || '?') + (i.sy ? ' + ' + (i.syn || syrShort(S, i.sy)) : '')
+
+/* ---------- Заготовки ---------- */
+export const PREP_GROUP = 'Заготовки'
+const PREP_ORDER = ['Базовые заготовки', 'Заготовки для лимонадов', 'Заготовки для чаёв']
+export const preps = (S) => S.store.all('ingredients').filter((i) => i.prep || i.grp === PREP_GROUP).sort((a, b) => (a.sort || 0) - (b.sort || 0) || a.name.localeCompare(b.name))
+export function prepSections(list) {
+  const out = []
+  for (const i of list) { const s = (i.prep && i.prep.sec) || 'Прочие заготовки'; if (!out.includes(s)) out.push(s) }
+  const rank = (s) => { const i = PREP_ORDER.indexOf(s); return i < 0 ? (s === 'Прочие заготовки' ? 99 : 50) : i }
+  return out.sort((a, b) => rank(a) - rank(b))
+}
+// В каких напитках используется заготовка: [{p, z, q}]
+export function prepUsedIn(S, id) {
+  const out = []
+  for (const p of products(S)) for (const z of p.sizes || []) { const q = num((z.r || {})[id]); if (q > 0) out.push({ p, z, q }) }
+  return out
+}
 
 /* ---------- Продажа ---------- */
 export function cartLine(S, c, togo) {
@@ -27,7 +44,7 @@ export function currentShift(S) {
   return S.store.all('shifts').find((s) => s.by === S.me.id && !s.closed) || null
 }
 
-export async function sell(S, cart, { pay = 'card', togo = false, disc = 0, note = '' } = {}) {
+export async function sell(S, cart, { pay = 'card', togo = false, disc = 0, note = '', cust = '', gift = 0 } = {}) {
   const items = [], use = {}
   for (const c of cart) {
     const l = cartLine(S, c, togo)
@@ -41,8 +58,44 @@ export async function sell(S, cart, { pay = 'card', togo = false, disc = 0, note
   const sh = currentShift(S)
   return S.create('sales', {
     ts, day: dayKey(ts), h: new Date(ts).getHours(), by: S.me.id, shift: sh ? sh.id : '', pay,
-    togo: !!togo, items, total: r2(sub - disc), disc, use, note, eby: '', ets: 0,
+    togo: !!togo, items, total: r2(sub - disc), disc, use, note, eby: '', ets: 0, cust: cust || '', gift: cust && gift ? 1 : 0, ord: '',
   })
+}
+
+/* ---------- Онлайн-заказы ---------- */
+export const ORDER_ST = {
+  new: { t: 'Новый', cls: 'bad' }, accepted: { t: 'Готовим', cls: 'warn' }, ready: { t: 'Готов', cls: 'good' },
+  done: { t: 'Выдан', cls: '' }, cancelled: { t: 'Отменён', cls: '' },
+}
+export const isActiveOrder = (o) => o.status === 'new' || o.status === 'accepted' || o.status === 'ready'
+// Выдать заказ: пробить чек по ценам из заказа (как увидел гость), списать склад по текущей тех. карте
+export async function sellOrder(S, o, pay) {
+  const items = [], use = {}
+  for (const i of o.items || []) {
+    items.push({ p: i.p, k: i.k, sy: i.sy || '', syn: i.syn || '', n: i.n, q: num(i.q), pr: num(i.pr) })
+    const p = S.store.get('products', i.p)
+    if (S.mod('stock') && p && sizeOf(p, i.k)) E.mergeUse(use, E.itemUse(p, i.k, i.sy, i.q, o.togo && S.mod('togo'), S.settings.syrupMl))
+  }
+  const sub = items.reduce((t, i) => t + i.q * i.pr, 0)
+  const disc = Math.min(sub, r2(num(o.disc)))
+  const ts = Date.now()
+  const sh = currentShift(S)
+  return S.create('sales', {
+    ts, day: dayKey(ts), h: new Date(ts).getHours(), by: S.me.id, shift: sh ? sh.id : '', pay, togo: !!o.togo, items,
+    total: r2(sub - disc), disc, use, note: 'Заказ № ' + o.num + (o.name ? ' · ' + o.name : ''), eby: '', ets: 0, ord: o.id, cust: o.cust || '', gift: 0,
+  })
+}
+// Подарок по карте гостя: самый дорогой напиток в чеке (не дороже лимита из настроек)
+export function giftValue(S, prices) {
+  const max = prices.length ? Math.max(...prices) : 0
+  const cap = num(S.settings.loyalty.max)
+  return cap > 0 ? Math.min(max, cap) : max
+}
+export function guestLine(S, g) {
+  const parts = ['№ ' + g.no]
+  if (g.n) parts.push(g.n + ' ' + plural(g.n, 'покупка', 'покупки', 'покупок'))
+  if (S.mod('loyalty')) parts.push('★ ' + (g.st || 0) + '/' + (S.settings.loyalty.every || 7) + (g.free ? ' · подарков: ' + g.free : ''))
+  return parts.join(' · ')
 }
 
 // Пересобрать чек после правки (позиции, оплата, время, скидка)

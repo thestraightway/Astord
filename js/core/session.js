@@ -1,7 +1,7 @@
 // Сессия аккаунта: локальные данные + способ хранения (один / облако) + права + производные данные.
 import { Store } from './store.js'
 import { E, uid, clone, dayKey } from './util.js'
-import { DEFAULT_SETTINGS, PERM_KEYS, defaultTabs, SECTIONS } from './perms.js'
+import { DEFAULT_SETTINGS, PERM_KEYS, defaultTabs, SECTIONS, MODULES, ORDER_DEFAULTS, LOYALTY_DEFAULTS, GUEST_CONSENT_DEFAULTS } from './perms.js'
 
 // Влияние записи на склад и отчёты (одинаково для локального режима и «ожидающих» изменений в облаке)
 export function effects(coll, before, after) {
@@ -47,14 +47,14 @@ export class Session {
     this.store = new Store(account.key)
     this.listeners = new Set()
     this.idx = { stock: new Map(), days: new Map(), costs: new Map(), users: new Map() }
-    this.overlay = { stock: new Map(), days: new Map() }
+    this.overlay = { stock: new Map(), days: new Map(), orders: new Map() }
     this.sync = { state: this.solo ? 'local' : 'idle', pending: 0, last: 0, error: '' }
   }
 
   async start(onProgress) {
     await this.store.open()
     await this.store.load()
-    this.rebuild(new Set(['stock', 'days', 'costs', 'users']))
+    this.rebuild(new Set(['stock', 'days', 'costs', 'users', 'customers', 'settings']))
     this.store.on((colls) => this.onStoreChange(colls))
     if (this.solo) {
       const { SoloBackend } = await import('./solo.js')
@@ -90,6 +90,8 @@ export class Session {
       this.idx.costs = m
     }
     if (colls.has('users')) { const m = new Map(); for (const r of this.store.raw('users')) m.set(r.id, r); this.idx.users = m }
+    if (colls.has('settings')) this._set = null
+    if (colls.has('customers')) { const m = new Map(); for (const r of this.store.all('customers')) if (r.no) m.set(Number(r.no), r); this.idx.guestNo = m }
   }
   setSync(patch) { Object.assign(this.sync, patch); this.emit(new Set(['_sync'])) }
 
@@ -101,11 +103,27 @@ export class Session {
   get isOwner() { return this.solo || this.me.role === 'owner' }
   can(p) { if (this.isOwner) return true; return String(this.me.perms || '').includes('|' + p + '|') }
   get settings() {
+    if (this._set) return this._set
     const rec = this.store.get('settings', 'shopsettings000')
     const d = (rec && rec.data) || {}
-    return Object.assign({}, DEFAULT_SETTINGS, d, { modules: Object.assign({}, DEFAULT_SETTINGS.modules, d.modules || {}) })
+    this._set = Object.assign({}, DEFAULT_SETTINGS, d, {
+      modules: Object.assign({}, DEFAULT_SETTINGS.modules, d.modules || {}),
+      orders: Object.assign({}, ORDER_DEFAULTS, d.orders || {}),
+      loyalty: Object.assign({}, LOYALTY_DEFAULTS, d.loyalty || {}),
+      guestConsent: Object.assign({}, GUEST_CONSENT_DEFAULTS, d.guestConsent || {}),
+    })
+    return this._set
   }
-  mod(m) { return this.settings.modules[m] !== false }
+  // включена ли функция: с учётом «только с облаком» и зависимостей (заготовки — только со складом)
+  mod(m) {
+    if (this.settings.modules[m] === false) return false
+    const def = MODULES.find((x) => x.k === m)
+    if (def && def.cloud && this.solo) return false
+    if (def && def.need && !this.mod(def.need)) return false
+    return true
+  }
+  // оперативное состояние: пауза приёма онлайн-заказов
+  get shopState() { const r = this.store.get('settings', 'shopstate000000'); return (r && r.data) || {} }
   // финансовые показатели: нужен модуль и право
   get fin() { return this.can('finance') && this.mod('costs') }
   get prefs() { return Object.assign({ theme: 'auto', haptic: true, sound: false, tile: 'm', start: '' }, this.me.prefs || {}) }
@@ -204,10 +222,27 @@ export class Session {
   }
   costRec(p) { const l = this.idx.costs.get(p); return l && l.length ? l[l.length - 1] : null }
 
+  /* ---------- онлайн-заказы ---------- */
+  // заказ с учётом ещё не отправленной выдачи (чек по заказу ждёт отправки — заказ уже «выдан»)
+  order(id) {
+    const o = this.store.get('orders', id)
+    if (!o) return null
+    const ov = this.overlay.orders.get(id)
+    return ov ? Object.assign({}, o, ov) : o
+  }
+  orders() {
+    const ov = this.overlay.orders
+    const list = this.store.all('orders')
+    return ov.size ? list.map((o) => (ov.has(o.id) ? Object.assign({}, o, ov.get(o.id)) : o)) : list
+  }
+  guestByNo(no) { return (this.idx.guestNo || new Map()).get(Number(no)) || null }
+  guest(id) { return this.store.get('customers', id) }
+
   /* ---------- «ожидающие» изменения (облако) ---------- */
   rebuildOverlay(ops) {
-    const st = new Map(), dd = new Map()
+    const st = new Map(), dd = new Map(), oo = new Map()
     for (const op of ops) {
+      if (op.coll === 'sales' && op.data && op.data.ord && !op.data.deleted && op.kind === 'create') oo.set(op.data.ord, { status: 'done', sale: op.id, pay: op.data.pay || '' })
       const eff = op.eff
       if (!eff) continue
       for (const x of eff.stock) { if (!st.has(x.ing)) st.set(x.ing, []); st.get(x.ing).push(x) }
@@ -218,6 +253,6 @@ export class Session {
       }
       for (const x of eff.days) { if (!dd.has(x.day)) dd.set(x.day, {}); E.dayAdd(dd.get(x.day), x.c, x.sign) }
     }
-    this.overlay = { stock: st, days: dd }
+    this.overlay = { stock: st, days: dd, orders: oo }
   }
 }

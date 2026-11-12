@@ -3,7 +3,9 @@ import { h } from '../ui/dom.js'
 import { icon } from '../ui/icons.js'
 import { sheet, toast, haptic, confirmDlg, promptDlg, alertDlg } from '../ui/ui.js'
 import { colorFor, initials, COLORS, download, num, today } from '../core/util.js'
-import { SECTIONS, MODULES, PAY_TYPES, payTitle, DEFAULT_SETTINGS } from '../core/perms.js'
+import { SECTIONS, MODULES, MODULE_GROUPS, PAY_TYPES, payTitle, DEFAULT_SETTINGS, ORDER_DEFAULTS, moduleTitle } from '../core/perms.js'
+import { pushStatus, currentSub, enablePush, disablePush, pushWhyText } from '../core/push.js'
+import { chime } from '../core/sound.js'
 import { Accounts } from '../core/accounts.js'
 import { humanError } from '../core/cloud.js'
 import { hasLegacy, legacyRecords } from '../core/legacy.js'
@@ -38,15 +40,19 @@ export default {
 
       <div class="list-title">Это устройство</div>
       <div class="list">
+        ${!S.solo && S.can('orders') && S.mod('orders') ? h`<button class="row nav" data-a="notify"><span class="row-ic">${icon('bell')}</span><span class="main"><span class="t">Уведомления и звук</span><span class="s">${notifyLabel(S)}</span></span>${icon('right', 'chev')}</button>` : ''}
         <button class="row nav" data-a="pin"><span class="row-ic">${icon('lock')}</span><span class="main"><span class="t">PIN-код</span><span class="s">${acc.pin ? 'Включён · блокировка через ' + lockLabel(acc.lockAfter) : 'Выключен — удобно, если телефон общий'}</span></span>${icon('right', 'chev')}</button>
         <button class="row nav" data-a="accounts"><span class="row-ic">${icon('users')}</span><span class="main"><span class="t">Аккаунты на устройстве</span><span class="s">${Accounts.list().length} · можно быстро переключаться</span></span>${icon('right', 'chev')}</button>
       </div>
 
       ${S.isOwner ? h`<div class="list-title">Кофейня</div>
       <div class="list">
-        <button class="row nav" data-a="shop"><span class="row-ic">${icon('cup')}</span><span class="main"><span class="t">${set.name}</span><span class="s">Название, сиропы, склад</span></span>${icon('right', 'chev')}</button>
-        <button class="row nav" data-a="modules"><span class="row-ic">${icon('spark')}</span><span class="main"><span class="t">Функции</span><span class="s">Включено ${MODULES.filter((m) => S.mod(m.k)).length} из ${MODULES.length}</span></span>${icon('right', 'chev')}</button>
-        ${!S.solo ? h`<button class="row nav" data-a="consent"><span class="row-ic">${icon('shield')}</span><span class="main"><span class="t">Согласие на обработку данных</span><span class="s">${set.consent && set.consent.on ? 'Показывается новым сотрудникам' : 'Выключено'}</span></span>${icon('right', 'chev')}</button>` : ''}
+        <button class="row nav" data-a="modules"><span class="row-ic">${icon('spark')}</span><span class="main"><span class="t">Функции</span><span class="s">${modulesLabel(S)}</span></span>${icon('right', 'chev')}</button>
+        <button class="row nav" data-a="shop"><span class="row-ic">${icon('cup')}</span><span class="main"><span class="t">${set.name}</span><span class="s">Название, сироп по умолчанию${S.mod('stock') ? ', склад' : ''}</span></span>${icon('right', 'chev')}</button>
+        ${!S.solo ? h`<button class="row nav" data-a="orders"><span class="row-ic">${icon('bell')}</span><span class="main"><span class="t">Онлайн-заказы гостей</span><span class="s">${S.mod('orders') ? 'Включены · ' + set.orders.from + '–' + set.orders.to : 'Выключены — гости не могут заказать'}</span></span>${icon('right', 'chev')}</button>
+        <button class="row nav" data-a="loyalty"><span class="row-ic">${icon('gift')}</span><span class="main"><span class="t">Карта гостя</span><span class="s">${S.mod('loyalty') ? 'Каждый ' + set.loyalty.every + '-й напиток в подарок' : 'Выключена'}</span></span>${icon('right', 'chev')}</button>
+        <button class="row nav" data-a="gconsent"><span class="row-ic">${icon('shield')}</span><span class="main"><span class="t">Согласие гостей</span><span class="s">${set.guestConsent.on ? (set.guestConsent.operator ? 'Включено · ' + set.guestConsent.operator : 'Включено · укажите, от чьего имени') : 'Выключено'}</span></span>${icon('right', 'chev')}</button>
+        <button class="row nav" data-a="consent"><span class="row-ic">${icon('users')}</span><span class="main"><span class="t">Согласие сотрудников</span><span class="s">${set.consent && set.consent.on ? 'Показывается новым сотрудникам' : 'Выключено'}</span></span>${icon('right', 'chev')}</button>` : ''}
       </div>` : ''}
 
       ${S.solo ? h`<div class="list-title">Облако</div><div class="list">
@@ -77,6 +83,10 @@ export default {
     shop: (el, S) => shopSheet(S),
     modules: (el, S) => modulesSheet(S),
     consent: (el, S) => consentSheet(S),
+    orders: (el, S) => ordersSheet(S),
+    loyalty: (el, S) => loyaltySheet(S),
+    gconsent: (el, S) => guestConsentSheet(S),
+    notify: (el, S) => notifySheet(S),
     toCloud: async (el, S) => {
       const ok = await confirmDlg('Подключить облако', 'Понадобится свой сервер (см. инструкцию). Все данные с этого устройства перенесутся в облако, а вы станете владельцем.', 'Продолжить')
       if (!ok) return
@@ -221,7 +231,7 @@ function shopSheet(S) {
     render: () => h`
       <div class="field"><label>Название</label><input value="${st.name}" data-i="f" data-k="name" maxlength="40"></div>
       <div class="field"><label>Сироп «по желанию», мл на порцию</label><input value="${st.syrupMl}" inputmode="decimal" data-i="f" data-k="syrupMl"></div>
-      <div class="field"><label>Предупреждать, если запаса меньше чем на, дней</label><input value="${st.lowDays}" inputmode="numeric" data-i="f" data-k="lowDays"></div>`,
+      ${S.mod('stock') ? h`<div class="field"><label>Предупреждать, если запаса меньше чем на, дней</label><input value="${st.lowDays}" inputmode="numeric" data-i="f" data-k="lowDays"></div>` : ''}`,
     actions: {
       f: (el) => { st[el.dataset.k] = el.value },
       save: async (el, sh) => {
@@ -233,16 +243,215 @@ function shopSheet(S) {
   })
 }
 
-function modulesSheet(S) {
+const modulesLabel = (S) => {
+  const on = MODULES.filter((m) => S.mod(m.k))
+  const off = MODULES.filter((m) => !S.mod(m.k) && !(m.cloud && S.solo))
+  return 'Включено ' + on.length + ' из ' + MODULES.filter((m) => !(m.cloud && S.solo)).length + (off.length && off.length <= 3 ? ' · выкл.: ' + off.map((m) => m.t.toLowerCase()).join(', ') : '')
+}
+
+export function modulesSheet(S) {
   const mods = Object.assign({}, S.settings.modules)
+  const was = Object.assign({}, mods)
+  const isOn = (m) => mods[m.k] !== false && !(m.cloud && S.solo) && !(m.need && mods[m.need] === false)
   sheet({
     title: 'Функции',
+    tall: true,
     head: () => h`<button class="btn sm" data-a="save">Сохранить</button>`,
-    render: () => h`<p class="hint">Выключите то, чем не пользуетесь — приложение станет проще для всей команды. Данные при этом не удаляются.</p>
-      <div class="list">${MODULES.map((m) => h`<label class="row switch-row"><span class="main"><span class="t">${m.t}</span><span class="s">${m.d}</span></span><input type="checkbox" class="switch" data-i="m" data-k="${m.k}" ${mods[m.k] !== false ? 'checked' : ''}></label>`)}</div>`,
+    render: () => h`<p class="hint">Включите только то, чем пользуетесь сейчас, — приложение станет проще для всей команды. Выключение ничего не удаляет: включите снова — всё на месте.</p>
+      ${MODULE_GROUPS.map((g) => h`<div class="list-title">${g}</div><div class="list">${MODULES.filter((m) => m.g === g).map((m) => {
+        const lockCloud = m.cloud && S.solo, lockNeed = m.need && mods[m.need] === false
+        return h`<label class="row switch-row ${lockCloud || lockNeed ? 'off' : ''}"><span class="main"><span class="t">${m.t}</span><span class="s">${m.d}${lockCloud ? ' · нужно облако' : lockNeed ? ' · сначала включите «' + moduleTitle(m.need) + '»' : ''}</span></span>
+          <input type="checkbox" class="switch" data-i="m" data-k="${m.k}" ${isOn(m) ? 'checked' : ''} ${lockCloud || lockNeed ? 'disabled' : ''}></label>`
+      })}</div>`)}
+      ${mods.stock === false && was.stock !== false ? h`<p class="hint warn-t">Склад выключится: чеки перестанут списывать ингредиенты, раздел «Склад» скроется. Остатки и история сохранятся — когда включите снова, сделайте пересчёт (инвентаризацию).</p>` : ''}
+      ${mods.stock !== false && was.stock === false ? h`<p class="hint">После включения склада сделайте пересчёт остатков: Склад → Пересчёт. С этого момента каждый чек будет списывать ингредиенты.</p>` : ''}`,
     actions: {
-      m: (el) => { mods[el.dataset.k] = el.checked },
-      save: async (el, sh) => { await saveSettings(S, { modules: mods }); sh.close(); haptic('success'); toast('Сохранено для всей команды') },
+      m: (el, sh) => { mods[el.dataset.k] = el.checked; haptic(); sh.update() },
+      save: async (el, sh) => {
+        await saveSettings(S, { modules: mods })
+        sh.close(); haptic('success'); toast('Сохранено для всей команды')
+        if (mods.orders && !was.orders) setTimeout(() => ordersSheet(S, true), 350)
+      },
+    },
+  })
+}
+
+/* ======================= Онлайн-заказы ======================= */
+const hhmm = (v) => /^\d{1,2}:\d{2}$/.test(v || '') ? v.padStart(5, '0') : null
+export function ordersSheet(S, justOn) {
+  const o = Object.assign({}, ORDER_DEFAULTS, S.settings.orders)
+  const st = { on: S.mod('orders') }
+  sheet({
+    title: 'Онлайн-заказы',
+    tall: true,
+    head: () => (S.isOwner ? h`<button class="btn sm" data-a="save">Сохранить</button>` : ''),
+    render: () => h`
+      ${justOn ? h`<div class="banner">${icon('bell')}<span><b>Онлайн-заказы включены</b><small>Проверьте часы приёма и сохраните. Потом разошлите гостям ссылку или распечатайте QR.</small></span></div>` : ''}
+      <label class="row switch-row card-row"><span class="main"><span class="t">Принимать онлайн-заказы</span><span class="s">Гость открывает ссылку, пишет имя, выбирает напитки и время — вы получаете заказ со звуком и уведомлением</span></span><input type="checkbox" class="switch" data-i="on" ${st.on ? 'checked' : ''}></label>
+      <div class="list-title">Часы приёма</div>
+      <div class="two"><div class="field"><label>С</label><input type="time" value="${o.from}" data-i="f" data-k="from"></div><div class="field"><label>До</label><input type="time" value="${o.to}" data-i="f" data-k="to"></div></div>
+      <div class="field"><label>Сколько минут на приготовление (минимум до получения)</label><div class="chips wrap">${[5, 10, 15, 20, 30].map((m) => h`<button class="chip ${+o.prep === m ? 'on' : ''}" data-a="prep" data-v="${m}">${m} мин</button>`)}</div></div>
+      <label class="row switch-row card-row"><span class="main"><span class="t">Заказ на завтра</span><span class="s">Можно заранее выбрать время на следующий день</span></span><input type="checkbox" class="switch" data-i="ahead" ${o.ahead ? 'checked' : ''}></label>
+      <div class="list-title">Как получить</div>
+      <div class="seg">${[['both', 'С собой и в зале'], ['togo', 'Только с собой'], ['here', 'Только в зале']].map(([k, t]) => h`<button class="${(o.togo !== false && o.here !== false ? 'both' : o.here === false ? 'togo' : 'here') === k ? 'on' : ''}" data-a="mode" data-v="${k}">${t}</button>`)}</div>
+      <div class="field"><label>Сообщение гостям</label><input value="${o.msg || ''}" data-i="f" data-k="msg" maxlength="160" placeholder="Например: оплата при получении — картой или наличными"><small>Показывается в меню и в корзине</small></div>
+      <div class="list-title">Ограничения и напоминания</div>
+      <div class="field inline"><label>Активных заказов у одного гостя, не больше</label><input value="${o.maxActive}" inputmode="numeric" data-i="f" data-k="maxActive"></div>
+      <div class="field inline"><label>Напомнить команде, если заказ не принят за, мин</label><input value="${o.alert}" inputmode="numeric" data-i="f" data-k="alert"></div>
+      <div class="field inline"><label>Напомнить гостю, если не забрал за, мин</label><input value="${o.remind}" inputmode="numeric" data-i="f" data-k="remind"></div>
+      <div class="list"><button class="row nav" data-a="link">${icon('qr')}<span class="main"><span class="t">Ссылка, QR и плакат для гостей</span></span>${icon('right', 'chev')}</button>
+        <button class="row nav" data-a="gconsent">${icon('shield')}<span class="main"><span class="t">Согласие гостей на обработку данных</span><span class="s">${S.settings.guestConsent.on ? 'Включено' : 'Выключено'}</span></span>${icon('right', 'chev')}</button></div>
+      <p class="hint">Цены и наличие гость видит из вашего меню: стоп-лист сразу скрывает напиток. Оплата — при получении: заказ выдаётся кнопкой «Выдать», и пробивается обычный чек.</p>`,
+    actions: {
+      on: (el) => { st.on = el.checked },
+      f: (el) => { o[el.dataset.k] = el.value },
+      ahead: (el) => { o.ahead = el.checked },
+      prep: (el, sh) => { o.prep = +el.dataset.v; haptic(); sh.update() },
+      mode: (el, sh) => { const v = el.dataset.v; o.togo = v !== 'here'; o.here = v !== 'togo'; haptic(); sh.update() },
+      link: async () => { const m = await import('./orders.js'); m.linkSheet(S) },
+      gconsent: () => guestConsentSheet(S),
+      save: async (el, sh) => {
+        const from = hhmm(o.from), to = hhmm(o.to)
+        if (!from || !to || to <= from) return toast('Проверьте часы приёма: «до» позже, чем «с»', { kind: 'err' })
+        const clean = {
+          from, to, prep: Math.max(0, Math.min(180, num(o.prep) || 10)), ahead: !!o.ahead, maxActive: Math.max(1, Math.min(10, Math.round(num(o.maxActive)) || 3)),
+          togo: o.togo !== false, here: o.here !== false, msg: String(o.msg || '').trim().slice(0, 160), tzo: -new Date().getTimezoneOffset(),
+          remind: Math.max(0, Math.round(num(o.remind))), alert: Math.max(0, Math.round(num(o.alert))), slot: num(o.slot) || 5,
+        }
+        await saveSettings(S, { orders: clean, modules: Object.assign({}, S.settings.modules, { orders: st.on }) })
+        sh.close(); haptic('success'); toast(st.on ? 'Онлайн-заказы включены' : 'Сохранено')
+      },
+    },
+  })
+}
+
+export function loyaltySheet(S) {
+  const l = Object.assign({}, S.settings.loyalty)
+  const st = { on: S.mod('loyalty') }
+  sheet({
+    title: 'Карта гостя',
+    head: () => h`<button class="btn sm" data-a="save">Сохранить</button>`,
+    render: () => h`
+      <label class="row switch-row card-row"><span class="main"><span class="t">Включить карту гостя</span><span class="s">За каждый напиток — штамп. Собрал все — следующий напиток в подарок</span></span><input type="checkbox" class="switch" data-i="on" ${st.on ? 'checked' : ''}></label>
+      <div class="field"><label>Подарок за каждый</label><div class="chips wrap">${[5, 6, 7, 8, 10].map((n) => h`<button class="chip ${+l.every === n ? 'on' : ''}" data-a="ev" data-v="${n}">${n}-й напиток</button>`)}</div></div>
+      <div class="field"><label>Подарок не дороже, ₽ (0 — любой напиток)</label><input value="${l.max || ''}" inputmode="numeric" data-i="max" placeholder="0"></div>
+      <p class="hint">Штампы копятся с онлайн-заказов и с покупок на кассе: гость называет свой номер (он есть в его профиле), бариста вводит его в чеке — «Гость». Подарок списывается там же одной кнопкой.</p>`,
+    actions: {
+      on: (el) => { st.on = el.checked },
+      ev: (el, sh) => { l.every = +el.dataset.v; haptic(); sh.update() },
+      max: (el) => { l.max = num(el.value) },
+      save: async (el, sh) => {
+        await saveSettings(S, { loyalty: { every: +l.every || 7, max: Math.max(0, num(l.max)) }, modules: Object.assign({}, S.settings.modules, { loyalty: st.on }) })
+        sh.close(); haptic('success'); toast('Сохранено')
+      },
+    },
+  })
+}
+
+export function guestConsentText(op, shop) {
+  return `Я даю согласие ${op || '[укажите: ИП ФИО или организация, ИНН, адрес]'} (кофейня «${shop}») на обработку моих персональных данных: имени, которое я указал(а), истории заказов и покупок, технических данных для отправки уведомлений.
+
+Цель: принять и выполнить мой заказ, сообщить о его статусе, вести мою карту гостя.
+
+Действия с данными: сбор, запись, хранение, уточнение, использование, удаление — с помощью средств автоматизации. Данные не передаются третьим лицам и не используются для рекламы и рассылок.
+
+Согласие действует до его отзыва. Отозвать согласие и удалить свои данные можно в любой момент кнопкой «Удалить мои данные» в профиле.`
+}
+export function guestConsentSheet(S) {
+  const c = Object.assign({}, S.settings.guestConsent)
+  const before = JSON.stringify([c.on, c.operator, c.text])
+  sheet({
+    title: 'Согласие гостей',
+    tall: true,
+    head: () => h`<button class="btn sm" data-a="save">Сохранить</button>`,
+    render: () => h`<p class="hint">О гостях хранится только имя (может быть любым, хоть «Капучино-мэн»), история заказов и данные для уведомлений — без телефона и почты. Гость отмечает согласие отдельной галочкой перед первым заказом, а удалить свои данные может сам в профиле. Это не юридическая консультация — текст лучше показать юристу.</p>
+      <label class="row switch-row card-row"><span class="main"><span class="t">Спрашивать согласие</span><span class="s">Отдельная галочка, без неё заказ не оформить</span></span><input type="checkbox" class="switch" data-i="on" ${c.on !== false ? 'checked' : ''}></label>
+      <div class="field"><label>От чьего имени (оператор данных)</label><input value="${c.operator || ''}" data-i="op" maxlength="200" placeholder="ИП Иванов Иван Иванович, ИНН 000000000000, г. Нальчик"><small>Будет подставлено в текст согласия</small></div>
+      <div class="field"><label>Текст согласия</label><textarea rows="10" data-i="text">${c.text || guestConsentText(c.operator, S.settings.name)}</textarea></div>
+      <button class="btn ghost full" data-a="reset">Вернуть стандартный текст</button>`,
+    actions: {
+      on: (el) => { c.on = el.checked },
+      op: (el, sh) => { const auto = !c.text || c.text === guestConsentText(c.operator, S.settings.name); c.operator = el.value; if (auto) { c.text = ''; const ta = sh.find('textarea'); if (ta) ta.value = guestConsentText(c.operator, S.settings.name) } },
+      text: (el) => { c.text = el.value },
+      reset: (el, sh) => { c.text = ''; sh.update() },
+      save: async (el, sh) => {
+        c.operator = String(c.operator || '').trim()
+        const std = guestConsentText(c.operator, S.settings.name)
+        if (!c.text || c.text.trim() === std.trim()) c.text = ''
+        if (JSON.stringify([c.on, c.operator, c.text]) !== before) c.ver = String(Date.now())
+        await saveSettings(S, { guestConsent: { on: c.on !== false, operator: c.operator, text: c.text || '', ver: c.ver || '1' } })
+        sh.close(); haptic('success'); toast(c.operator ? 'Сохранено' : 'Сохранено. Не забудьте указать, от чьего имени согласие', { ms: 4000 })
+      },
+    },
+  })
+}
+
+/* ======================= Уведомления на этом устройстве ======================= */
+const prefKey = (S) => 'astord.push.' + S.acc.key
+export function devicePrefs(S) {
+  try { return Object.assign({ orders: true, cancel: true, sound: true, repeat: true }, JSON.parse(localStorage.getItem(prefKey(S)) || '{}')) } catch (_) { return { orders: true, cancel: true, sound: true, repeat: true } }
+}
+function saveDevicePrefs(S, p) { try { localStorage.setItem(prefKey(S), JSON.stringify(p)) } catch (_) {} }
+function notifyLabel(S) {
+  const p = devicePrefs(S)
+  return (p.push ? 'Push включены' : 'Push выключены') + ' · звук ' + (p.sound ? 'вкл.' : 'выкл.')
+}
+export function pushApi(S, pref) {
+  return { key: () => S.backend.pushKey(), save: (sub) => S.backend.pushSave(sub, pref), drop: (ep) => S.backend.pushDrop(ep) }
+}
+export function notifySheet(S) {
+  const p = devicePrefs(S)
+  const st = { sub: null, busy: false, last: '' }
+  currentSub().then((x) => { st.sub = x; if (!x && p.push) { p.push = false; saveDevicePrefs(S, p) } sh.update() })
+  const prefList = () => ['orders', 'cancel'].filter((k) => p[k])
+  const sh = sheet({
+    title: 'Уведомления и звук',
+    tall: true,
+    render: () => {
+      const ps = pushStatus()
+      const on = !!st.sub && p.push
+      return h`
+        <div class="card notify-card ${on ? 'on' : ''}">${icon(on ? 'bell' : 'belloff')}<div class="grow"><b>${on ? 'Push-уведомления включены' : 'Push-уведомления выключены'}</b>
+          <div class="sub">${on ? 'Заказы придут, даже если приложение закрыто или телефон заблокирован.' : 'Без них вы узнаете о заказе, только когда приложение открыто.'}</div></div></div>
+        ${!ps.ok ? h`<div class="banner warn">${icon('info')}<span>${pushWhyText(ps.why)}</span></div>` : ''}
+        ${ps.ok ? (on ? h`<div class="btns"><button class="btn sec" data-a="test" data-once>Проверить</button><button class="btn sec danger-t" data-a="off" data-once>Выключить</button></div>`
+          : h`<button class="btn big full" data-a="on" data-once>${icon('bell')} Включить уведомления</button>`) : ''}
+        ${st.last ? h`<p class="hint">${st.last}</p>` : ''}
+        <div class="list-title">О чём сообщать</div>
+        <div class="list">
+          <label class="row switch-row"><span class="main"><span class="t">Новые заказы</span><span class="s">И напоминание, если заказ долго не приняли</span></span><input type="checkbox" class="switch" data-i="pref" data-k="orders" ${p.orders ? 'checked' : ''}></label>
+          <label class="row switch-row"><span class="main"><span class="t">Гость отменил заказ</span></span><input type="checkbox" class="switch" data-i="pref" data-k="cancel" ${p.cancel ? 'checked' : ''}></label>
+        </div>
+        <div class="list-title">Когда приложение открыто</div>
+        <div class="list">
+          <label class="row switch-row"><span class="main"><span class="t">Звук нового заказа</span></span><input type="checkbox" class="switch" data-i="pref" data-k="sound" ${p.sound ? 'checked' : ''}></label>
+          <label class="row switch-row"><span class="main"><span class="t">Повторять, пока заказ не принят</span><span class="s">Каждые 20 секунд</span></span><input type="checkbox" class="switch" data-i="pref" data-k="repeat" ${p.repeat ? 'checked' : ''}></label>
+          <button class="row nav" data-a="hear">${icon('bell')}<span class="main"><span class="t">Послушать сигнал</span></span></button>
+        </div>
+        <p class="hint">Уведомления включаются отдельно на каждом телефоне или планшете. На iPhone — только в приложении, установленном на экран «Домой» (iOS 16.4 и новее).</p>`
+    },
+    actions: {
+      on: async () => {
+        try {
+          st.sub = await enablePush(pushApi(S, prefList()))
+          p.push = true; saveDevicePrefs(S, p); haptic('success'); st.last = 'Готово. Нажмите «Проверить» — должно прийти тестовое уведомление.'
+        } catch (e) { st.last = pushWhyText(e.why || (e && e.status ? '' : 'unsupported')); if (e && e.status) st.last = humanError(e) }
+        sh.update()
+      },
+      off: async () => { await disablePush(pushApi(S, [])); st.sub = null; p.push = false; saveDevicePrefs(S, p); st.last = ''; sh.update(); toast('Уведомления выключены') },
+      test: async () => {
+        try {
+          const r = await S.backend.pushTest(st.sub ? st.sub.endpoint : '')
+          st.last = r.sent ? 'Отправлено — уведомление придёт через пару секунд. Если не пришло, проверьте, что для приложения разрешены уведомления в настройках телефона.' : 'Сервер не смог доставить уведомление (' + ((r.results[0] || {}).status || 'нет подписки') + '). Выключите и включите снова.'
+        } catch (e) { st.last = humanError(e) }
+        sh.update()
+      },
+      pref: async (el) => {
+        p[el.dataset.k] = el.checked; saveDevicePrefs(S, p); haptic()
+        if ((el.dataset.k === 'orders' || el.dataset.k === 'cancel') && st.sub) { try { await S.backend.pushSave(st.sub.toJSON(), prefList()) } catch (_) {} }
+        window.App.refresh()
+      },
+      hear: () => chime('order'),
     },
   })
 }

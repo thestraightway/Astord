@@ -64,6 +64,8 @@ function onClick(e) {
 function onInput(e) {
   const el = e.target.closest('[data-i]')
   if (!el) return
+  // переключатели и списки присылают и input, и change — обрабатываем один раз
+  if (e.type === 'input' && (el.type === 'checkbox' || el.type === 'radio' || el.tagName === 'SELECT')) return
   const fn = findHandler(el, el.dataset.i)
   if (fn) { try { fn(el, e) } catch (err) { console.error(err) } }
 }

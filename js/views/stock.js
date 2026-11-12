@@ -6,7 +6,7 @@ import { rub, num, r2, fqty, fnum, fdt, plural, shareText, uid, dayKey } from '.
 import { stockLevel, stockIn, stockWaste, inventory, prepBatch, shoppingList, ingPrice, ingName } from '../core/model.js'
 
 const UNITS = ['г', 'мл', 'шт', 'кг', 'л', 'уп']
-const GROUP_HINT = ['Кофе и молочка', 'Сиропы', 'Добавки', 'Чай', 'Заготовки', 'Напитки и соки', 'Фрукты', 'Расходники']
+const GROUP_HINT = ['Кофе и молочка', 'Сиропы', 'Добавки', 'Чай', 'Заготовки', 'Напитки и соки', 'Фрукты, ягоды, зелень', 'Расходники']
 const ings = (S) => S.store.all('ingredients').slice().sort((a, b) => (a.sort || 0) - (b.sort || 0) || a.name.localeCompare(b.name))
 const groups = (S) => { const out = []; for (const i of ings(S)) if (!out.includes(i.grp)) out.push(i.grp); return out }
 const perTxt = (lv, unit) => '~' + fqty(lv.per >= 10 ? Math.round(lv.per) : Math.round(lv.per * 10) / 10, unit) + ' в день'
@@ -204,7 +204,6 @@ export function editIngSheet(S, id) {
   const src = id ? S.store.get('ingredients', id) : null
   const st = src ? JSON.parse(JSON.stringify(src)) : { name: '', unit: 'г', grp: '', min: 0, prep: null }
   st.prep = st.prep || null
-  const allIngs = ings(S).filter((i) => i.id !== id)
   sheet({
     title: id ? 'Изменить позицию' : 'Новая позиция',
     tall: true,
@@ -215,23 +214,12 @@ export function editIngSheet(S, id) {
       <div class="field"><label>Единица</label><div class="seg">${UNITS.map((u) => h`<button class="${st.unit === u ? 'on' : ''}" data-a="unit" data-v="${u}">${u}</button>`)}</div></div>
       <div class="field"><label>Предупреждать, когда меньше</label><input value="${st.min || ''}" inputmode="decimal" data-i="f" data-k="min"></div>
       ${!id ? h`<div class="field"><label>Сколько есть сейчас</label><input name="start" inputmode="decimal" placeholder="0"></div>` : ''}
-      ${S.mod('prep') ? h`<div class="list-title">Заготовка</div>
-        <label class="row switch-row card-row"><span class="main"><span class="t">Это заготовка</span><span class="s">Готовится из других позиций склада</span></span><input type="checkbox" class="switch" data-i="isPrep" ${st.prep ? 'checked' : ''}></label>
-        ${st.prep ? h`<div class="card">
-          <div class="field"><label>Одна партия даёт, ${st.unit}</label><input value="${st.prep.yield || ''}" inputmode="decimal" data-i="py"></div>
-          <div class="sub-title">Из чего (на одну партию)</div>
-          <div class="recipe">${Object.entries(st.prep.use || {}).map(([k, q]) => h`<div class="rec-row"><span>${ingName(S, k)}</span><input value="${q}" inputmode="decimal" data-i="pq" data-id="${k}"><span class="u">${(S.store.get('ingredients', k) || {}).unit || ''}</span><button class="hbtn" data-a="pdel" data-id="${k}">${icon('x')}</button></div>`)}</div>
-          <select class="add-sel" data-i="padd"><option value="">+ добавить</option>${allIngs.map((i) => h`<option value="${i.id}">${i.name} (${i.unit})</option>`)}</select>
-        </div>` : ''}` : ''}
+      ${id && st.prep ? h`<div class="list"><button class="row nav" data-a="prepCard">${icon('flask')}<span class="main"><span class="t">Тех. карта заготовки</span><span class="s">Состав, выход партии, как готовить</span></span>${icon('right', 'chev')}</button></div>` : ''}
       ${id ? h`<button class="btn ghost full danger-t" data-a="del">Удалить позицию</button>` : ''}`,
     actions: {
       f: (el) => { st[el.dataset.k] = el.dataset.k === 'min' ? num(el.value) : el.value },
       unit: (el, sh) => { st.unit = el.dataset.v; sh.update() },
-      isPrep: (el, sh) => { st.prep = el.checked ? { yield: 0, use: {} } : null; sh.update() },
-      py: (el) => { st.prep.yield = num(el.value) },
-      pq: (el) => { st.prep.use[el.dataset.id] = num(el.value) },
-      padd: (el, sh) => { if (!el.value) return; st.prep.use[el.value] = st.prep.use[el.value] || 0; sh.update() },
-      pdel: (el, sh) => { delete st.prep.use[el.dataset.id]; sh.update() },
+      prepCard: async (el, sh) => { sh.close(); const m = await import('./menu.js'); m.prepEditSheet(S, id) },
       del: async (el, sh) => {
         const used = S.store.all('products').filter((p) => p.sizes.some((z) => (z.r && z.r[id] != null) || (z.pk && z.pk[id] != null)))
         if (!(await confirmDlg('Удалить «' + st.name + '»?', used.length ? 'Позиция есть в тех. картах: ' + used.map((p) => p.name).join(', ') + '. Уберите её оттуда, иначе списание будет «в никуда».' : '', 'Удалить', true))) return
@@ -240,8 +228,7 @@ export function editIngSheet(S, id) {
       save: async (el, sh) => {
         st.name = (st.name || '').trim(); st.grp = (st.grp || '').trim() || 'Прочее'
         if (!st.name) return toast('Введите название', { kind: 'err' })
-        if (st.prep) { for (const k in st.prep.use) if (!(num(st.prep.use[k]) > 0)) delete st.prep.use[k]; if (!(st.prep.yield > 0)) return toast('Укажите, сколько даёт одна партия', { kind: 'err' }) }
-        const data = { name: st.name, unit: st.unit, grp: st.grp, min: num(st.min), prep: st.prep }
+        const data = { name: st.name, unit: st.unit, grp: st.grp, min: num(st.min), prep: st.prep || null }
         if (id) await S.update('ingredients', id, data)
         else {
           const rec = await S.create('ingredients', Object.assign({ id: uid(), sort: ings(S).length }, data))

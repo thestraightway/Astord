@@ -6,20 +6,11 @@ import { rub, fdt, ago, inviteCode, initials, colorFor, shareText, plural, fqty,
 import { PERMS, PRESETS, presetTitle, permStr, permList } from '../core/perms.js'
 import { humanError } from '../core/cloud.js'
 import { ingName } from '../core/model.js'
+import { loadQR, qrSvg } from '../ui/qr.js'
 
 const fmtCode = (c) => c.slice(0, 4) + '-' + c.slice(4)
 const appUrl = () => location.origin + location.pathname
 const inviteLink = (S, code) => appUrl() + '#join=' + encodeURIComponent(S.acc.server + '~' + code)
-
-let qrLoading = null
-function loadQR() {
-  if (window.qrcode) return Promise.resolve()
-  if (!qrLoading) qrLoading = new Promise((res, rej) => { const s = document.createElement('script'); s.src = 'vendor/qrcode.js'; s.onload = res; s.onerror = rej; document.head.appendChild(s) })
-  return qrLoading
-}
-function qrSvg(text) {
-  try { const q = window.qrcode(0, 'M'); q.addData(text); q.make(); return q.createSvgTag({ cellSize: 4, margin: 2, scalable: true }) } catch (_) { return '' }
-}
 
 export default {
   id: 'team',

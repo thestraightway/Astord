@@ -6,7 +6,7 @@ import { Accounts, LastServer } from '../core/accounts.js'
 import { cloudInfo, cloudSetup, cloudJoin, cloudLogin, uploadAll, normServer, humanError } from '../core/cloud.js'
 import { seedData } from '../core/seed.js'
 import { hasLegacy, legacyRecords, legacySummary } from '../core/legacy.js'
-import { DEFAULT_SETTINGS } from '../core/perms.js'
+import { DEFAULT_SETTINGS, MODULES, MODULE_GROUPS, START_MODULES } from '../core/perms.js'
 import { translit, colorFor, initials, uid, isIOS, isStandalone } from '../core/util.js'
 import { Store } from '../core/store.js'
 
@@ -77,7 +77,8 @@ const SCREENS = {
       <div class="field"><label>Название кофейни</label><input name="shop" value="ASTORD" maxlength="40"></div>
       <div class="field"><label>Как вас зовут</label><input name="name" placeholder="Имя" maxlength="40" autofocus></div>
       ${legacy ? h`<label class="check-row"><input type="checkbox" name="legacy" checked><span><b>Перенести данные из прошлой версии</b><small>Найдено: ${legacy.products} напитков, ${legacy.sales} чеков, остатки склада</small></span></label>` : ''}
-      <label class="check-row"><input type="checkbox" name="seed" checked ${legacy ? 'disabled' : ''}><span><b>Загрузить меню ASTORD</b><small>44 напитка с тех. картами, себестоимостью и складом</small></span></label>
+      <label class="check-row"><input type="checkbox" name="seed" checked ${legacy ? 'disabled' : ''}><span><b>Загрузить меню ASTORD</b><small>45 напитков и 12 заготовок с тех. картами и себестоимостью</small></span></label>
+      ${featuresBlock(true)}
       <div class="form-err" hidden></div>
       <button class="btn big full" data-a="createSolo">Начать <span class="spin-place"></span></button>`
   },
@@ -108,7 +109,8 @@ const SCREENS = {
       <div class="field"><label>Название кофейни</label><input name="shop" value="${st.data.shop || 'ASTORD'}" maxlength="40"></div>
       ${solo ? h`<label class="check-row"><input type="checkbox" name="moveSolo" checked><span><b>Перенести данные с этого устройства</b><small>Меню, склад, чеки, расходы из режима «один»</small></span></label>`
         : legacy ? h`<label class="check-row"><input type="checkbox" name="legacy" checked><span><b>Перенести данные из прошлой версии</b><small>Меню, остатки, чеки</small></span></label>`
-          : h`<label class="check-row"><input type="checkbox" name="seed" checked><span><b>Загрузить меню ASTORD</b><small>44 напитка с тех. картами, себестоимостью и складом</small></span></label>`}
+          : h`<label class="check-row"><input type="checkbox" name="seed" checked><span><b>Загрузить меню ASTORD</b><small>45 напитков и 12 заготовок с тех. картами и себестоимостью</small></span></label>`}
+      ${featuresBlock(false)}
       <p class="hint">Главный пароль знаете только вы. С ним вы приглашаете и отключаете сотрудников, раздаёте права и видите журнал действий.</p>
       <div class="form-err" hidden></div>
       <button class="btn big full" data-a="createCloud">Создать облако <span class="spin-place"></span></button>`
@@ -170,6 +172,18 @@ const SCREENS = {
       <button class="btn ghost full" data-a="go" data-to="welcome">Другой аккаунт</button>`
   },
 }
+// Какие функции включить с самого начала (поменять можно в любой момент: Настройки → Функции)
+function featuresBlock(solo) {
+  const list = MODULES.filter((m) => !(m.cloud && solo))
+  const on = list.filter((m) => START_MODULES[m.k]).map((m) => m.t.toLowerCase())
+  const off = list.filter((m) => !START_MODULES[m.k]).map((m) => m.t.toLowerCase())
+  return h`<details class="feat"><summary><span class="grow"><b>Функции</b><small>Включено: ${on.join(', ')}. Выключено: ${off.join(', ')}.</small></span><span class="link">Изменить</span></summary>
+    ${MODULE_GROUPS.map((g) => { const ms = list.filter((m) => m.g === g); return ms.length ? h`<div class="list-title">${g}</div><div class="list">${ms.map((m) => h`<label class="row switch-row"><span class="main"><span class="t">${m.t}</span><span class="s">${m.d}</span></span><input type="checkbox" class="switch" name="mod_${m.k}" ${START_MODULES[m.k] ? 'checked' : ''}></label>`)}</div>` : '' })}
+    <p class="hint">Склад выключен, пока вы только начинаете: касса, отчёты и себестоимость работают и без него. Включите, когда будете готовы вести остатки.</p>
+  </details>`
+}
+const chosenModules = () => { const out = {}; for (const m of MODULES) { const x = el().querySelector(`[name="mod_${m.k}"]`); out[m.k] = x ? x.checked : !!START_MODULES[m.k] } return out }
+
 function installHint() {
   if (isStandalone()) return ''
   if (isIOS()) return h`<div class="install-hint">${icon('share')}<span><b>Установите на экран «Домой»</b>Нажмите «Поделиться» в Safari → «На экран „Домой“». Так приложение открывается мгновенно и работает без интернета.</span></div>`
@@ -207,6 +221,7 @@ scope('start', {
         await new Store('solo').destroy()
         Accounts.remove('solo')
       }
+      const mods = chosenModules()
       const acc = Accounts.add({ key: 'solo', mode: 'solo', name, color: colorFor(name), shop, prefs: {} })
       const useLegacy = v('legacy'), useSeed = v('seed')
       await window.App.open(acc, {
@@ -214,7 +229,7 @@ scope('start', {
           let data = null
           if (useLegacy) data = legacyRecords('solo')
           else if (useSeed) data = seedData('solo')
-          await S.store.put('settings', { id: 'shopsettings000', data: Object.assign({}, DEFAULT_SETTINGS, { name: (data && data.name) || shop }) })
+          await S.store.put('settings', { id: 'shopsettings000', data: Object.assign({}, DEFAULT_SETTINGS, { name: (data && data.name) || shop, modules: mods }) })
           if (data) {
             for (const c of ['ingredients', 'products', 'costs', 'tasks', 'sales', 'moves', 'expenses']) if (data[c] && data[c].length) await S.store.put(c, data[c])
             await S.backend.rebuildAll()
@@ -250,13 +265,14 @@ scope('start', {
     if (f.pass.length < 8) return err('Главный пароль — минимум 8 символов')
     if (f.pass !== f.pass2) return err('Пароли не совпадают')
     const moveSolo = v('moveSolo'), useLegacy = v('legacy'), useSeed = v('seed')
+    const mods = chosenModules()
     busy(true)
     let pr = null
     try {
       const color = colorFor(f.name)
       const res = await cloudSetup(d.server, { email: f.suEmail, password: f.suPass }, {
         username: f.username, name: f.name, password: f.pass, color,
-        settings: Object.assign({}, DEFAULT_SETTINGS, { name: f.shop }),
+        settings: Object.assign({}, DEFAULT_SETTINGS, { name: f.shop, modules: mods, orders: Object.assign({}, DEFAULT_SETTINGS.orders, { tzo: -new Date().getTimezoneOffset() }) }),
       })
       const owner = res.record
       // данные для загрузки

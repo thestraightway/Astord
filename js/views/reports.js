@@ -278,7 +278,8 @@ export function saleSheet(S, V, id) {
       if (!state.edit) {
         return h`
           <div class="sale-head"><b>${rub(s.total)}</b><span class="sub">${fdt(s.ts)} · ${payTitle(s.pay)}${s.togo ? ' · с собой' : ''}</span>
-          <span class="sub">${S.userName(s.by)}${s.ets ? ' · изменён ' + fdt(s.ets) + (s.eby ? ' (' + S.userName(s.eby) + ')' : '') : ''}</span></div>
+          <span class="sub">${S.userName(s.by)}${s.ets ? ' · изменён ' + fdt(s.ets) + (s.eby ? ' (' + S.userName(s.eby) + ')' : '') : ''}</span>
+          ${s.ord || s.cust ? h`<span class="sub">${s.ord ? 'Онлайн-заказ' + (S.order(s.ord) ? ' № ' + S.order(s.ord).num : '') : ''}${s.ord && s.cust ? ' · ' : ''}${s.cust ? 'гость ' + ((S.guest(s.cust) || {}).name || '') + (S.guest(s.cust) ? ' № ' + S.guest(s.cust).no : '') : ''}${s.gift ? ' · подарок по карте' : ''}</span>` : ''}</div>
           ${s.deleted ? h`<div class="banner warn">Чек удалён</div>` : ''}
           <div class="list">${s.items.map((i) => h`<div class="row"><span class="main"><span class="t">${itemTitle(S, i)}</span><span class="s">${i.q} × ${rub(i.pr)}</span></span><b class="end">${rub(i.q * i.pr)}</b></div>`)}
           ${s.disc ? h`<div class="row"><span class="main"><span class="t">Скидка</span></span><b class="end">−${rub(s.disc)}</b></div>` : ''}</div>

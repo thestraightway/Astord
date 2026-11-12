@@ -4,7 +4,7 @@ import { icon } from '../ui/icons.js'
 import { sheet, toast, haptic, flashDone, promptDlg, confirmDlg } from '../ui/ui.js'
 import { rub, num, r2, uid, dayKey } from '../core/util.js'
 import { payTitle } from '../core/perms.js'
-import { products, categories, sizeOf, needsSyrup, syrups, syrShort, sell, currentShift, outOfStock, cartLine } from '../core/model.js'
+import { products, categories, sizeOf, needsSyrup, syrups, syrShort, sell, currentShift, outOfStock, cartLine, giftValue, guestLine } from '../core/model.js'
 import { techSheet } from './menu.js'
 import { shiftOpenSheet } from './shift.js'
 
@@ -22,7 +22,11 @@ function init(S, V) {
   V.disc = 0
   V.got = ''
   V.q = ''
+  V.guest = ''
+  V.gift = 0
 }
+// карта гостя на кассе: нужен модуль и доступ к базе гостей
+const canGuest = (S) => !S.solo && S.mod('loyalty') && (S.can('orders') || S.can('clients'))
 
 function popular(S) {
   const from = dayKey(Date.now() - 14 * 86400000)
@@ -58,7 +62,7 @@ function tile(S, V, p) {
 export default {
   id: 'kassa',
   title: 'Касса',
-  deps: ['products', 'stock', 'ingredients', 'shifts', 'sales'],
+  deps: ['products', 'stock', 'ingredients', 'shifts', 'sales', 'orders'],
 
   head(S, V) {
     return h`<button class="hbtn" data-a="search" aria-label="Поиск">${icon('search')}</button>`
@@ -77,7 +81,9 @@ export default {
     else if (V.cat !== 'all') list = list.filter((p) => p.cat === V.cat)
     const sh = S.mod('shifts') ? currentShift(S) : null
     const parked = S.mod('park') ? loadPark(S) : []
+    const newOrd = !S.solo && S.mod('orders') && S.can('orders') ? S.orders().filter((o) => o.status === 'new').length : 0
     return h`
+      ${newOrd ? h`<button class="banner tap ord-banner" data-a="toOrders">${icon('bell')}<span><b>Новые онлайн-заказы: ${newOrd}</b><small>Нажмите, чтобы принять</small></span>${icon('right', 'chev')}</button>` : ''}
       ${S.mod('shifts') && !sh ? h`<button class="banner warn tap" data-a="openShift">${icon('clock')}<span><b>Смена не открыта</b><small>Откройте смену, чтобы считать наличные в кассе</small></span>${icon('right', 'chev')}</button>` : ''}
       ${V.searching ? h`<div class="search-bar"><input type="search" placeholder="Найти напиток" value="${V.q || ''}" data-i="q" autofocus><button class="hbtn" data-a="search">${icon('x')}</button></div>` : ''}
       ${q ? '' : h`<div class="chips sticky">
@@ -112,6 +118,7 @@ export default {
       }, 120)
     },
     toMenu: () => window.App.go('menu'),
+    toOrders: () => window.App.go('orders'),
     openShift: (el, S) => shiftOpenSheet(S),
     tech: (el, S) => { haptic(); techSheet(S, el.dataset.id) },
 
@@ -189,7 +196,8 @@ function cartSheet(S, V) {
             <b class="end">${rub(z.price * c.q)}</b></div>`
         })}</div>
         ${S.mod('togo') ? h`<div class="seg"><button class="${!V.togo ? 'on' : ''}" data-a="togo" data-v="0">${icon('cup')} В зале</button><button class="${V.togo ? 'on' : ''}" data-a="togo" data-v="1">${icon('bag')} С собой</button></div>` : ''}
-        ${S.mod('discount') && S.can('discount') ? h`<div class="disc-row">${V.disc ? h`<span>Скидка <b>−${rub(V.disc)}</b></span><button class="link" data-a="noDisc">убрать</button>` : h`<button class="link" data-a="disc">${icon('percent')} Скидка</button>`}</div>` : ''}
+        ${canGuest(S) ? guestRow(S, V) : ''}
+        ${S.mod('discount') && S.can('discount') && !V.gift ? h`<div class="disc-row">${V.disc ? h`<span>Скидка <b>−${rub(V.disc)}</b></span><button class="link" data-a="noDisc">убрать</button>` : h`<button class="link" data-a="disc">${icon('percent')} Скидка</button>`}</div>` : ''}
         <div class="seg pay">${pays.map((k) => h`<button class="${V.pay === k ? 'on' : ''}" data-a="pay" data-v="${k}">${icon(k === 'cash' ? 'cash' : k === 'card' ? 'card' : 'phone')} ${payTitle(k)}</button>`)}</div>
         ${V.pay === 'cash' && S.mod('change') ? h`<div class="change">
           <div class="field inline"><label>Получено</label><input name="got" inputmode="decimal" value="${V.got}" placeholder="${total}" data-i="gotIn"></div>
@@ -225,6 +233,18 @@ function cartSheet(S, V) {
         sh.update(); window.App.updateBars()
       },
       noDisc: (el, sh) => { V.disc = 0; after(sh) },
+      guest: async (el, sh) => {
+        const v = await promptDlg('Номер гостя', 'Гость видит его в своём профиле (страница заказа)', { type: 'text', mode: 'numeric', placeholder: 'Например, 104' }, 'Найти')
+        if (!v) return
+        const g = S.guestByNo(String(v).replace(/\D/g, ''))
+        if (!g || g.deleted) { haptic('error'); return toast('Гость с номером ' + v + ' не найден', { kind: 'err' }) }
+        V.guest = g.id; V.gift = 0; haptic('success'); sh.update()
+      },
+      noGuest: (el, sh) => { if (V.gift) V.disc = 0; V.guest = ''; V.gift = 0; after(sh) },
+      gift: (el, sh) => {
+        if (V.gift) { V.gift = 0; V.disc = 0 } else { V.gift = 1; V.disc = giftValue(S, V.cart.map((c) => { const z = sizeOf(S.store.get('products', c.p), c.k); return z ? z.price : 0 })) }
+        haptic(); after(sh)
+      },
       park: async (el, sh) => {
         const name = await promptDlg('Отложить заказ', 'Имя гостя или номер стола (можно оставить пустым)', { placeholder: 'Например, Марат' })
         if (name === null) return
@@ -237,9 +257,9 @@ function cartSheet(S, V) {
       go: async (el, sh) => {
         if (V.pay === 'cash' && S.mod('change') && V.got && num(V.got) < cartTotal(S, V)) { haptic('error'); return toast('Получено меньше суммы чека', { kind: 'err' }) }
         const total = cartTotal(S, V), got = num(V.got)
-        const sale = await sell(S, V.cart, { pay: V.pay, togo: V.togo, disc: V.disc })
+        const sale = await sell(S, V.cart, { pay: V.pay, togo: V.togo, disc: V.disc, cust: canGuest(S) ? V.guest : '', gift: V.gift })
         sh.close()
-        V.cart = []; V.disc = 0; V.got = ''; V.togo = false; V.pay = S.prefs.pay || S.settings.pay[1] || 'card'
+        V.cart = []; V.disc = 0; V.got = ''; V.togo = false; V.pay = S.prefs.pay || S.settings.pay[1] || 'card'; V.guest = ''; V.gift = 0
         haptic('success')
         flashDone(rub(total) + (got > total ? ' · сдача ' + rub(got - total) : ''))
         window.App.refresh()
@@ -247,10 +267,20 @@ function cartSheet(S, V) {
       },
     },
   })
-  function after(sh) { if (V.disc > cartSub(S, V)) V.disc = 0; sh.update(); window.App.updateBars(); window.App.render('kassa'); if (!V.cart.length) sh.close() }
+  function after(sh) {
+    if (V.gift) V.disc = giftValue(S, V.cart.map((c) => { const z = sizeOf(S.store.get('products', c.p), c.k); return z ? z.price : 0 }))
+    if (V.disc > cartSub(S, V)) V.disc = 0; sh.update(); window.App.updateBars(); window.App.render('kassa'); if (!V.cart.length) sh.close() }
   return sh
 }
 const roundUp = (x, step) => Math.ceil(x / step) * step
+
+function guestRow(S, V) {
+  const g = V.guest ? S.guest(V.guest) : null
+  if (!g) return h`<div class="disc-row"><button class="link" data-a="guest">${icon('heart')} Гость (карта)</button></div>`
+  return h`<div class="guest-row"><span class="ava sm">${(g.name || '?')[0].toUpperCase()}</span><span class="grow"><b>${g.name || 'Гость'}</b><span class="sub">${guestLine(S, g)}</span></span>
+    ${g.free ? h`<button class="chip ${V.gift ? 'on' : 'accent'}" data-a="gift">${icon('gift')} ${V.gift ? 'Подарок −' + rub(V.disc) : 'Подарок'}</button>` : ''}
+    <button class="hbtn" data-a="noGuest" aria-label="Убрать гостя">${icon('x')}</button></div>`
+}
 
 function parkedSheet(S, V) {
   sheet({

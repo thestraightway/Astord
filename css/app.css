@@ -446,3 +446,51 @@ input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none }
 .install-hint .ic { color: var(--accent); margin-top: 2px }
 .install-hint b { display: block; font-size: 15px; margin-bottom: 2px }
 .pick-row { display: flex; align-items: center; justify-content: space-between; margin: 6px 2px 4px }
+
+/* ---------------- Онлайн-заказы (приложение кофейни) ---------------- */
+.ord-state { display: flex; align-items: center; gap: 10px; padding: 10px 12px 10px 14px; border-radius: var(--r); background: var(--card); box-shadow: var(--shadow); font-size: 14px; font-weight: 500; min-height: 52px }
+.ord-state.off { background: var(--warn-soft) } .ord-state.idle .dot { background: var(--ink3) }
+.ord-pause { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink2); cursor: pointer }
+.ord-sum-line { display: flex; gap: 6px; flex-wrap: wrap; margin: 0 2px 10px }
+.ord-list { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)) }
+.ord { background: var(--card); border-radius: 18px; padding: 14px; box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 10px; border: 2px solid transparent; animation: ordin .35s var(--ease) }
+@keyframes ordin { from { transform: translateY(8px); opacity: 0 } }
+.ord.new { border-color: var(--bad) } .ord.new.late { animation: ordin .35s var(--ease), ordpulse 1.6s ease-in-out infinite }
+@keyframes ordpulse { 50% { box-shadow: 0 0 0 6px var(--bad-soft) } }
+.ord.ready { border-color: var(--good) }
+.ord-top { display: flex; align-items: flex-start; gap: 12px }
+.ord-num { min-width: 48px; height: 48px; padding: 0 8px; border-radius: 14px; background: var(--ink); color: var(--bg); font-size: 24px; font-weight: 800; display: flex; align-items: center; justify-content: center; letter-spacing: -.02em; flex: none }
+.ord-num.sm { min-width: 38px; height: 38px; font-size: 17px; border-radius: 11px }
+.ord.ready .ord-num { background: var(--good); color: #fff }
+.ord-name { font-size: 17px; font-weight: 700; text-align: left; display: block }
+.ord-when { display: flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 600 }
+.ord-when .ic { width: 18px; height: 18px }
+.ord-items { display: flex; flex-direction: column; gap: 4px; font-size: 16px }
+.ord-it { display: flex; gap: 8px } .ord-it b { min-width: 28px } .ord-it i { font-style: normal; color: var(--accent); font-weight: 600 }
+.ord-note { display: flex; gap: 8px; align-items: flex-start; background: var(--warn-soft); border-radius: 12px; padding: 9px 11px; font-size: 14.5px; font-weight: 500 }
+.ord-note .ic { width: 18px; height: 18px; color: var(--warn); margin-top: 1px }
+.ord-foot { display: flex; align-items: center; gap: 8px; row-gap: 8px; flex-wrap: wrap; border-top: 1px solid var(--line); padding-top: 10px; margin-top: 2px }
+.ord-foot .btn { height: 44px; padding: 0 14px; flex: 1 1 auto } .ord-foot .btn:last-child { flex-grow: 1.6 }
+.ord-foot .hbtn { flex: none }
+.ord-sum { font-size: 18px; font-weight: 800; margin-right: auto; display: flex; align-items: center; gap: 6px; white-space: nowrap }
+.ord-banner { background: var(--bad-soft) } .ord-banner > .ic { color: var(--bad) }
+.link-box { margin-top: 10px; font-size: 13px; word-break: break-all; color: var(--ink2); background: var(--card2); border-radius: 10px; padding: 8px 10px; user-select: all; -webkit-user-select: all }
+.good-t { color: var(--good) !important }
+.notify-card { display: flex; gap: 12px; align-items: flex-start }
+.notify-card > .ic { width: 28px; height: 28px; color: var(--ink3) } .notify-card.on > .ic { color: var(--good) }
+.guest-row { display: flex; align-items: center; gap: 10px; background: var(--card2); border-radius: 14px; padding: 8px 6px 8px 10px; margin: 10px 0 }
+.guest-row b { display: block; font-size: 15px } .guest-row .ava { background: var(--accent); color: var(--accent-ink) }
+.row-flex { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 10px }
+.stamps { display: grid; grid-template-columns: repeat(auto-fill, minmax(34px, 1fr)); gap: 6px; max-width: 460px }
+.stamps i { aspect-ratio: 1; border-radius: 50%; background: var(--seg); color: var(--ink3); display: flex; align-items: center; justify-content: center; font-style: normal }
+.stamps i .ic { width: 55%; height: 55% }
+.stamps i.on { background: var(--accent); color: var(--accent-ink); animation: stamp .4s var(--ease) }
+.stamps i.gift { background: var(--good-soft); color: var(--good); box-shadow: inset 0 0 0 1.5px var(--good) }
+.stamps.big { grid-template-columns: repeat(auto-fill, minmax(42px, 1fr)) }
+@keyframes stamp { 40% { transform: scale(1.18) } }
+details.feat { background: var(--card); border-radius: 14px; box-shadow: var(--shadow); margin-bottom: 12px; padding: 0 12px }
+details.feat summary { list-style: none; display: flex; align-items: center; gap: 10px; padding: 13px 2px; cursor: pointer }
+details.feat summary::-webkit-details-marker { display: none }
+details.feat summary b { display: block; font-size: 15.5px } details.feat summary small { display: block; color: var(--ink2); font-size: 12.5px; margin-top: 2px; line-height: 1.35 }
+details.feat[open] summary .link { visibility: hidden }
+details.feat .list { box-shadow: none; background: var(--card2) }
