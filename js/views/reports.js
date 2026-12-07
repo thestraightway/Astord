@@ -4,7 +4,8 @@ import { icon } from '../ui/icons.js'
 import { sheet, toast, haptic, confirmDlg } from '../ui/ui.js'
 import { rub, num, r2, pct, signPct, fdate, ftime, fdt, today, shiftDay, dayStart, dayEnd, WD, monthName, plural, download, toLocalInput, fromLocalInput } from '../core/util.js'
 import { payTitle } from '../core/perms.js'
-import { statsFromDays, statsFromSales, expensesIn, periodKeys, sizeOf, itemTitle, canEditSale, rebuildSale, products as productList, syrups, syrShort, needsSyrup } from '../core/model.js'
+import { syrupId } from '../core/seed.js'
+import { statsFromDays, statsFromSales, expensesIn, periodKeys, sizeOf, itemTitle, canEditSale, rebuildSale, products as productList, syrShort, needsSyrup } from '../core/model.js'
 
 const PERIODS = [['today', 'Сегодня'], ['yest', 'Вчера'], ['week', '7 дней'], ['month', 'Месяц'], ['prev', 'Прошлый месяц'], ['year', 'Год'], ['custom', 'Период…']]
 
@@ -349,7 +350,7 @@ function pickProduct(S, cb) {
       }
       const p = st.p
       return h`<div class="list-title">${p.name}</div><div class="list">${p.sizes.map((z) => h`<button class="row nav" data-a="z" data-k="${z.k}" data-sy=""><span class="main"><span class="t">${z.l || 'Стандарт'}</span></span><b class="end">${rub(z.price)}</b></button>`)}</div>
-        ${S.mod('syrups') && needsSyrup(p) && syrups(S).length ? h`<div class="list-title">С сиропом</div><div class="list">${p.sizes.map((z) => syrups(S).map((sy) => h`<button class="row nav" data-a="z" data-k="${z.k}" data-sy="${sy.id}"><span class="main"><span class="t">${z.l || 'Стандарт'} + ${syrShort(S, sy.id)}</span></span><b class="end">${rub(z.price)}</b></button>`))}</div>` : ''}`
+        ${S.mod('syrups') && needsSyrup(p) ? h`<div class="list-title">С сиропом</div><div class="list">${p.sizes.map((z) => h`<button class="row nav" data-a="z" data-k="${z.k}" data-sy="${syrupId}"><span class="main"><span class="t">${z.l || 'Стандарт'} + Сироп</span></span><b class="end">${rub(z.price)}</b></button>`)}</div>` : ''}`
     },
     actions: {
       p: (el, sh) => { st.p = S.store.get('products', el.dataset.id); sh.update(); sh.body.scrollTop = 0 },

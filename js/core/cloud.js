@@ -1,3 +1,4 @@
+import { updateCatalog } from './seed.js'
 // Режим «облако»: локальные данные + очередь отправки + загрузка изменений + обновления в реальном времени.
 // Всё, что сделано без интернета, копится в очереди и уходит на сервер, когда связь появится.
 import PocketBase, { BaseAuthStore } from '../../vendor/pocketbase.es.js'
@@ -224,6 +225,7 @@ export class CloudBackend {
           if (Date.now() - (this.lastRefresh || 0) > 60000) await this.refreshAuth()
           await this.push()
           await this.pull(onProgress)
+          await updateCatalog(this.S)
           await this.subscribe()
           this.lastFull = Date.now()
           this.markSeen()

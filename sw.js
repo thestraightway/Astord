@@ -1,6 +1,6 @@
 // ASTORD service worker: приложение открывается мгновенно и работает без интернета.
 // Обновление: новая версия кэшируется в фоне и включается по кнопке «Обновить».
-const VERSION = '2026.11.12-bcea87'
+const VERSION = '2026.12.07-menu1'
 const CACHE = 'astord-' + VERSION
 const FILES = [
  "./",

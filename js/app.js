@@ -1,3 +1,4 @@
+import { updateCatalog } from './core/seed.js'
 // Каркас приложения: сессия, навигация, шапка, нижнее меню, блокировка, смена пользователя.
 import { h, raw, scope, $, installDelegation, globalActions } from './ui/dom.js'
 import { icon } from './ui/icons.js'
@@ -87,6 +88,7 @@ export const App = {
     if (progress) progress.done()
     S.on((colls) => this.onChange(colls))
     if (opts.afterOpen) await opts.afterOpen(S)
+    if (S.solo) await updateCatalog(S)
     this.shell()
     this.seenOrders = new Set(S.store.raw('orders').map((o) => o.id))
     const start = opts.go || this.startView || S.prefs.start || S.tabs()[0] || 'menu'

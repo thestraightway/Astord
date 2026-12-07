@@ -1,1 +1,1 @@
-window.ASTORD_VERSION = '2026.11.12-bcea87'
+window.ASTORD_VERSION = '2026.12.07-menu1'

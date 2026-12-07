@@ -199,8 +199,52 @@ const PRODUCTS = [
   P('to_split', 'Тоники и шоты', 'Сплит шот', [s('', 300, 90, { bean_esp: 19, p_citrus: 150, tonic: 100, lime: 1 })],
     'Шот лайма (25 мл) залить в маленький стакан. В стакан 300 мл — 4 кубика льда, далее заготовка 150 мл (гранатовая, черника-лайм, цитрусовая или клубничная — на выбор), после — тоник 100 мл (проверить на наличие газа). Пролить эспрессо. Долька лайма (5 г).', 'эспрессо, фруктовая заготовка, тоник, лайм'),
 ]
+export const syrupId = ingId('syrup')
+const menuAdditions = [
+  ['motti', 'Мотти', 200, 160],
+  ['sandwich', 'Сэндвич', 180],
+  ['coldbrew', 'Колд брю', 250, 170],
+  ['zebra', 'Зебра', 180],
+]
+
+function catalogAdditionRecords(by) {
+  const ingredients = [{ id: syrupId, name: 'Сироп', grp: G_SYR, unit: 'мл', min: 0, sort: 0, deleted: false }]
+  const products = [], costs = []
+  for (const [key, name, price, cost] of menuAdditions) {
+    const id = prodId(key)
+    products.push({ id, name, cat: 'Десерты', sizes: [{ k: 'a', l: '', price, r: {}, pk: {} }],
+      syr: false, stop: false, sort: PRODUCTS.length + products.length, deleted: false })
+    if (cost != null) costs.push({ id: sid('c', key), product: id, ts: 0, c: { a: cost }, est: {}, by, deleted: false })
+  }
+  return { ingredients, products, costs }
+}
+
+function optionalSyrupSizes(sizes) {
+  return sizes.map(z => {
+    if (z.r?.[SYR] == null) return z
+    const { [SYR]: syr, ...r } = z.r
+    return { ...z, r, syr }
+  })
+}
+
+export async function updateCatalog(S) {
+  if (!S.isOwner || S.store.getMeta('catalog:desserts-v1')) return
+  const additions = catalogAdditionRecords(S.me.id)
+  for (const [coll, records] of Object.entries(additions)) {
+    for (const rec of records) {
+      if (!S.store.has(coll, rec.id)) await S.create(coll, rec)
+    }
+  }
+  for (const p of S.store.all('products')) {
+    if (p.sizes?.some(z => z.r?.[SYR] != null)) {
+      await S.update('products', p.id, { syr: true, sizes: optionalSyrupSizes(p.sizes) })
+    }
+  }
+  await S.store.setMeta('catalog:desserts-v1', true)
+}
+
 export const OLD_PROD_IDS = PRODUCTS.map((p) => p.id)
-export const SEED_INFO = { products: PRODUCTS.length, preps: Object.keys(PREPS).length }
+export const SEED_INFO = { products: PRODUCTS.length + menuAdditions.length, preps: Object.keys(PREPS).length }
 
 const OPEN = ['Включить кофемашину и прогреть 20 минут', 'Пролить пробный эспрессо, проверить помол', 'Проверить паровик и взбить пробное молоко',
   'Выставить молоко и сливки, проверить сроки', 'Проверить заготовки на день', 'Пополнить стаканы, крышки, трубочки']
@@ -238,5 +282,13 @@ export function seedData(byUser) {
   const tasks = []
   OPEN.forEach((t, i) => tasks.push({ id: sid('to', i + 'x' + now.toString(36)), title: t, note: '', kind: 'open', who: '', due: '', done: 0, doneby: '', doneday: '', sort: i, cby: byUser || '', deleted: false }))
   CLOSE.forEach((t, i) => tasks.push({ id: sid('tc', i + 'x' + now.toString(36)), title: t, note: '', kind: 'close', who: '', due: '', done: 0, doneby: '', doneday: '', sort: i, cby: byUser || '', deleted: false }))
-  return { ingredients, products, costs, tasks }
+  for (const p of products) {
+    if (p.sizes.some(z => z.r[SYR] != null)) {
+      p.syr = true
+      p.sizes = optionalSyrupSizes(p.sizes)
+    }
+  }
+  const additions = catalogAdditionRecords(byUser || '')
+  return { ingredients: ingredients.concat(additions.ingredients), products: products.concat(additions.products),
+    costs: costs.concat(additions.costs), tasks }
 }

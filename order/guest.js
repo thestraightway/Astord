@@ -1,3 +1,4 @@
+import { syrupId } from '../js/core/seed.js'
 // Страница гостя: меню, корзина, время получения, статус заказа в реальном времени, история, карта гостя, уведомления.
 // Гость пишет только имя (можно любое) — без телефона и почты. Профиль привязан к устройству ключом.
 import PocketBase, { LocalAuthStore } from '../vendor/pocketbase.es.js'
@@ -40,6 +41,7 @@ const isToday = (ts) => dayStartS(ts) === dayStartS(nowS())
 const whenTxt = (ts) => (isToday(ts) ? '' : 'завтра ') + 'к ' + tShop(ts)
 const item = (id) => (G.M ? G.M.items.find((x) => x.id === id) : null)
 const sizeOf = (it, k) => (it ? it.sizes.find((z) => z.k === k) : null)
+const genericSyrup = () => G.M.syrups.find(s => s.id === syrupId)
 const syrName = (id) => { const s = G.M && G.M.syrups.find((x) => x.id === id); return s ? s.short : '' }
 const active = () => G.orders.filter((o) => o.status === 'new' || o.status === 'accepted' || o.status === 'ready')
 const keyStr = () => safeGet(K + '.key') || ''
@@ -236,7 +238,7 @@ function itemSheet(id) {
   const it = item(id)
   if (!it) return
   if (it.stop) { haptic('error'); return toast('«' + it.name + '» сейчас нет в наличии') }
-  const st = { k: it.sizes[it.sizes.length > 1 ? 1 : 0].k, sy: it.syrReq && G.M.syrups[0] ? G.M.syrups[0].id : '', q: 1 }
+  const st = { k: it.sizes[it.sizes.length > 1 ? 1 : 0].k, sy: '', q: 1 }
   if (it.sizes.length > 1 && !sizeOf(it, st.k)) st.k = it.sizes[0].k
   const sh = sheet({
     title: it.name,
@@ -244,9 +246,9 @@ function itemSheet(id) {
       const z = sizeOf(it, st.k)
       return h`${it.desc ? h`<p class="hint" style="margin-top:0">${it.desc}</p>` : ''}
         ${it.sizes.length > 1 ? h`<div class="list-title">Размер</div><div class="sizes">${it.sizes.map((x) => h`<button class="size ${st.k === x.k ? 'on' : ''}" data-a="k" data-v="${x.k}"><b>${x.l || 'Стандарт'}</b><span>${rub(x.price)}</span></button>`)}</div>` : ''}
-        ${it.syr && G.M.syrups.length ? h`<div class="list-title">Сироп${it.syrReq ? '' : ' — по желанию, без доплаты'}</div><div class="chips wrap">
-          ${!it.syrReq ? h`<button class="chip ${!st.sy ? 'on' : ''}" data-a="sy" data-v="">Без сиропа</button>` : ''}
-          ${G.M.syrups.map((s) => h`<button class="chip ${st.sy === s.id ? 'on' : ''}" data-a="sy" data-v="${s.id}">${s.short}</button>`)}</div>` : ''}
+        ${it.syr && genericSyrup() ? h`<div class="list-title">Сироп — по желанию, без доплаты</div><div class="chips wrap">
+          <button class="chip ${!st.sy ? 'on' : ''}" data-a="sy" data-v="">Без сиропа</button>
+          <button class="chip ${st.sy ? 'on' : ''}" data-a="sy" data-v="${genericSyrup().id}">Сироп</button></div>` : ''}
         <div class="pick-row"><span class="sub">Количество</span><div class="stepper"><button data-a="qm">${icon('minus')}</button><b>${st.q}</b><button data-a="qp">${icon('plus')}</button></div></div>
         <button class="btn big full" data-a="add">Добавить · ${rub(z.price * st.q)}</button>`
     },
@@ -518,7 +520,7 @@ scope('g', {
     for (const i of o.items || []) {
       const it = item(i.p)
       if (!it || it.stop || !sizeOf(it, i.k)) { missed++; continue }
-      const sy = i.sy && G.M.syrups.some((s) => s.id === i.sy) ? i.sy : (it.syrReq && G.M.syrups[0] ? G.M.syrups[0].id : '')
+      const sy = i.sy && it.syr && genericSyrup() ? syrupId : ''
       const ex = G.cart.find((c) => c.p === i.p && c.k === i.k && (c.sy || '') === sy)
       if (ex) ex.q = Math.min(10, ex.q + i.q); else G.cart.push({ p: i.p, k: i.k, sy, q: i.q })
       added++

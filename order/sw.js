@@ -1,5 +1,5 @@
 // Service worker страницы гостя: открывается мгновенно, меню видно без интернета, уведомления о заказе.
-const VERSION = '2026.11.12-bcea87'
+const VERSION = '2026.12.07-menu1'
 const CACHE = 'astord-guest-' + VERSION
 const FILES = [
  "./",
@@ -18,6 +18,7 @@ const FILES = [
  "../js/ui/icons.js",
  "../js/ui/qr.js",
  "../js/core/util.js",
+ "../js/core/seed.js",
  "../js/core/push.js",
  "../js/core/sound.js",
  "../icons/icon-192.png",

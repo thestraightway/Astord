@@ -4,7 +4,8 @@ import { icon } from '../ui/icons.js'
 import { sheet, toast, haptic, flashDone, promptDlg, confirmDlg } from '../ui/ui.js'
 import { rub, num, r2, uid, dayKey } from '../core/util.js'
 import { payTitle } from '../core/perms.js'
-import { products, categories, sizeOf, needsSyrup, syrups, syrShort, sell, currentShift, outOfStock, cartLine, giftValue, guestLine } from '../core/model.js'
+import { syrupId } from '../core/seed.js'
+import { products, categories, sizeOf, needsSyrup, syrShort, sell, currentShift, outOfStock, cartLine, giftValue, guestLine } from '../core/model.js'
 import { techSheet } from './menu.js'
 import { shiftOpenSheet } from './shift.js'
 
@@ -126,7 +127,7 @@ export default {
       const p = S.store.get('products', el.dataset.id)
       if (!p) return
       if (p.stop && S.mod('stoplist')) { haptic('error'); return toast(p.name + ' — на стопе', { action: S.can('stoplist') ? { label: 'Снять', fn: () => S.update('products', p.id, { stop: false }) } : null }) }
-      const askSyrup = S.mod('syrups') && needsSyrup(p) && syrups(S).length
+      const askSyrup = S.mod('syrups') && needsSyrup(p)
       if (p.sizes.length === 1 && !askSyrup) return addItem(S, V, el, p.id, p.sizes[0].k, '')
       pickSheet(S, V, p, el)
     },
@@ -151,18 +152,17 @@ function addItem(S, V, tileEl, pid, k, sy, q = 1) {
 }
 
 function pickSheet(S, V, p, tileEl) {
-  const askSyrup = S.mod('syrups') && needsSyrup(p) && syrups(S).length
-  const syrupForced = p.sizes.some((z) => z.r && z.r['@syrup'] != null)
+  const askSyrup = S.mod('syrups') && needsSyrup(p)
   const multi = p.sizes.length > 1
-  const state = { sy: syrupForced ? (syrups(S)[0] || {}).id || '' : '', q: 1 }
+  const state = { sy: '', q: 1 }
   // порядок: сначала (по желанию) сироп и количество, нажатие на размер — сразу в чек
   const sh = sheet({
     title: p.name,
     state,
     render: () => h`
       ${askSyrup ? h`<div class="list-title">Сироп</div><div class="chips wrap">
-        ${!syrupForced ? h`<button class="chip ${!state.sy ? 'on' : ''}" data-a="sy" data-id="">Без сиропа</button>` : ''}
-        ${syrups(S).map((i) => h`<button class="chip ${state.sy === i.id ? 'on' : ''} ${S.mod('stock') && S.stockRec(i.id).anchor > 0 && S.stock(i.id) <= 0 ? 'dim' : ''}" data-a="sy" data-id="${i.id}">${syrShort(S, i.id)}</button>`)}</div>` : ''}
+        <button class="chip ${!state.sy ? 'on' : ''}" aria-pressed="${!state.sy}" data-a="sy" data-id="">Без сиропа</button>
+        <button class="chip ${state.sy ? 'on' : ''}" aria-pressed="${!!state.sy}" data-a="sy" data-id="${syrupId}">Сироп</button></div>` : ''}
       <div class="pick-row"><span class="sub">Количество</span><div class="stepper"><button data-a="qm">${icon('minus')}</button><b>${state.q}</b><button data-a="qp">${icon('plus')}</button></div></div>
       ${multi ? h`<div class="list-title">Размер — нажмите, чтобы добавить</div>
         <div class="sizes">${p.sizes.map((x) => h`<button class="size" data-a="size" data-k="${x.k}"><b>${x.l || 'Стандарт'}</b><span>${rub(x.price * state.q)}</span></button>`)}</div>`
